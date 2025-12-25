@@ -1,0 +1,21 @@
+/* 1. 定义字体 */
+@font-face {
+    font-family: "KaiShu"; /* 自定义名字 */
+    src: url("@/assets/fonts/KaiShu.ttf") format("truetype"); /* 指向真实文件 */
+    font-weight: normal;
+    font-style: normal;
+    font-display: swap; /* 可选，避免字体加载慢文字消失 */
+}
+@font-face {
+    font-family: "SongTi"; /* 自定义名字 */
+    src: url("@/assets/fonts/SongTi.ttf") format("truetype"); /* 指向真实文件 */
+    font-weight: normal;
+    font-style: normal;
+    font-display: swap; /* 可选，避免字体加载慢文字消失 */
+}
+
+
+/* 2. 应用到整个页面 */
+html, body, #app {
+    font-family: "SongTi", sans-serif;  /* fallback 字体 */
+}

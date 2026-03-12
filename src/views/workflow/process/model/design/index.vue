@@ -1,182 +1,140 @@
-<!-- src/views/workflow/model/Design.vue -->
 <template>
-  <div class="design-container">
-
-    <!-- 顶部工具栏 -->
-    <div class="toolbar">
-      <el-button type="primary" @click="handleSave">保存</el-button>
-      <el-button type="success" @click="handleDeploy">发布</el-button>
-      <el-button @click="goBack">返回</el-button>
-
-      <div class="model-info">
-        模型ID：{{ modelId }}
-      </div>
-    </div>
-
-    <div class="main-body">
-
-      <!-- 左侧工具栏 -->
-      <Palette :modeler="modeler" />
-
-      <!-- 中间画布 -->
-      <Canvas @modelerReady="handleModelerReady" />
-
-      <!-- 右侧属性 -->
-      <PropertyPanel :selectedElement="selectedElement" />
-
-    </div>
+  <div class="designer-container">
+    <div id="container" class="containerBox"></div>
+    <div id="js-properties-panel" class="panel"></div>
   </div>
 </template>
 
-<script setup lang="ts">
-import { ref, onMounted } from 'vue'
-import { useRoute, useRouter, onBeforeRouteLeave } from 'vue-router'
-import { z } from 'zod'
-import { ElMessage } from 'element-plus'
+<script setup>
+import { markRaw, onMounted, ref } from "vue";
+import BpmnModeler from "bpmn-js/lib/Modeler";
+import {
+  BpmnPropertiesPanelModule,
+  BpmnPropertiesProviderModule
+  // CamundaPlatformPropertiesProviderModule // 右边多余的属性
+} from "bpmn-js-properties-panel";
+import camundaModdleDescriptor from "camunda-bpmn-moddle/resources/camunda";
+import translate from'@/bpmn/i18n'
 
-import Palette from '@/components/workflow/Palette/index.vue'
-import Canvas from '@/components/workflow/Canvas/index.vue'
-import PropertyPanel from '@/components/workflow/PropertyPanel/index.vue'
+let containerEl = ref(null);
+let bpmnModeler = ref(null);
+onMounted(async () => {
+  init();
+  console.log(translate('zh'))
+});
 
-// -------------------------
-// modelId 解析逻辑
-// -------------------------
-
-const route = useRoute()
-const router = useRouter()
-
-const modelId = ref<number>(0)
-
-const idSchema = z.string()
-    .regex(/^\d+$/, 'ID必须是数字')
-    .transform(v => parseInt(v))
-    .refine(v => v > 0, 'ID必须大于0')
-
-// -------------------------
-// modeler 实例
-// -------------------------
-const modeler = ref<any>(null)
-const selectedElement = ref<any>(null)
-
-function handleModelerReady(instance: any) {
-  modeler.value = instance
-
-  // ⭐ 注册节点点击事件
-  instance.on('element.click', (e: any) => {
-    selectedElement.value = e.element
-  })
-}
-
-// -------------------------
-// 保存
-// -------------------------
-async function handleSave() {
-  if (!modeler.value) return
-
-  const { xml } = await modeler.value.saveXML({ format: true })
-
-  console.log('XML =>', xml)
-
-  ElMessage.success('保存成功')
-}
-
-// -------------------------
-// 发布
-// -------------------------
-async function handleDeploy() {
-  await handleSave()
-  ElMessage.success('发布成功')
-}
-
-// -------------------------
-// 返回
-// -------------------------
-function goBack() {
-  router.back()
-}
-
-// -------------------------
-// 组件初始化
-// -------------------------
-onMounted(() => {
-
-  const routeId = route.params.id || route.query.id
-
-  if (routeId) {
-    try {
-      const validated = idSchema.parse(routeId)
-      modelId.value = validated
-
-      // ⭐ 缓存
-      localStorage.setItem('modelId', String(validated))
-
-    } catch (error) {
-      if (error instanceof z.ZodError) {
-        ElMessage.error(error.issues?.[0]?.message || '参数错误')
-      }
-      router.push('/workflow/process/model')
-      return
-    }
-  } else {
-
-    // ⭐ 兜底 localStorage
-    const stored = localStorage.getItem('modelId')
-
-    if (!stored) {
-      ElMessage.error('请先选择模型')
-      router.push('/workflow/process/model')
-      return
-    }
-
-    try {
-      modelId.value = idSchema.parse(stored)
-    } catch {
-      ElMessage.error('模型ID格式错误')
-      localStorage.removeItem('modelId')
-      router.push('/workflow/process/model')
-      return
-    }
-  }
-
-  fetchModelDetail()
-})
-
-// -------------------------
-// 获取模型
-// -------------------------
-async function fetchModelDetail() {
-  if (!modelId.value) return
-
-  ElMessage.success('获取模型详情成功')
-}
-
-// -------------------------
-// 离开页面清理
-// -------------------------
-onBeforeRouteLeave(() => {
-  // ⭐ 离开清除
-  localStorage.removeItem('modelId')
-})
+/**
+ * 初始化流程图
+ */
+let init = () => {
+  containerEl.value = document.getElementById("container");
+  // 加markRaw去除双向绑定作用域
+  bpmnModeler.value = markRaw(
+      new BpmnModeler({
+        container: containerEl.value,
+        //添加控制板
+        propertiesPanel: {
+          parent: "#js-properties-panel"
+        },
+        additionalModules: [
+          // 右边的属性栏
+          BpmnPropertiesPanelModule,
+          BpmnPropertiesProviderModule,
+          // ★★★ 在这里注入
+          {
+            translate: ['value', translate('zh')]
+          }
+        ],
+        moddleExtensions: {
+          camunda: camundaModdleDescriptor
+        }
+      })
+  );
+  bpmnModeler.value.createDiagram(() => { // 自适应大小
+    bpmnModeler.value.get("canvas").zoom("fit-viewport");
+  });
+};
 </script>
 
-<style scoped>
-.design-container {
-  height: 100vh;
-  display: flex;
-  flex-direction: column;
+<style lang="scss">
+/* ========== BPMN 依赖样式 ========== */
+@import "bpmn-js/dist/assets/diagram-js.css";
+@import "bpmn-js/dist/assets/bpmn-font/css/bpmn-embedded.css";
+
+
+/* ================== 关键：根节点必须 100% 高 ================== */
+html, body, #app {
+  height: 100%;   /* ★ 必须：根元素撑满 */
+  margin: 0;      /* ★ 去除默认边距 */
+  padding: 0;
 }
-.toolbar {
-  height: 56px;
+
+
+/* ================== 页面根容器 ================== */
+.designer-container {
+  display: flex;          /* ★ 左右布局 */
+  flex-direction: row;
+  width: 100%;
+  height: 100%;           /* ★ 关键：整页撑满 */
+  box-sizing: border-box;
+  overflow: hidden;       /* ★ 防止页面外滚 */
+  background-color: #f5f7fa;  /* ★ 背景更好看 */
+}
+
+
+/* ================== 画布区域容器 ================== */
+.containerBox {
+  flex: 1;                 /* ★ 自动占满剩余宽度 */
   display: flex;
+  justify-content: center; /* ★ 居中画布 */
   align-items: center;
-  padding: 0 16px;
-  border-bottom: 1px solid #eee;
+  padding: 10px;           /* ★ 留点间距，看起来不挤 */
+  box-sizing: border-box;
 }
-.main-body {
-  flex: 1;
-  display: flex;
+
+
+/* ================== BPMN 画布 ================== */
+#container {
+  width: 100%;
+  height: 100%;          /* ★ 自适应高度 */
+  border: 1px solid #dcdfe6;  /* ★ 淡灰色边框 */
+  border-radius: 6px;         /* ★ 圆角 */
+  background-color: #fff;     /* ★ 白底 */
+  box-shadow: 0 2px 8px rgba(0,0,0,.05); /* ★ 轻微阴影 */
 }
-.model-info {
-  margin-left: 20px;
+
+
+/* ================== 属性面板 ================== */
+.panel {
+  width: 360px;             /* ★ 固定宽度 */
+  height: 100%;
+  background-color: #fff;   /* ★ 白底 */
+  border-left: 1px solid #e4e7ed; /* ★ 分割线 */
+  box-sizing: border-box;
+  overflow-y: auto;         /* ★ 垂直滚动 */
+  padding: 10px;            /* ★ 内容内边距 */
 }
+
+
+/* ================== 隐藏右下角logo ================== */
+.bjs-powered-by {
+  display: none !important;
+}
+/* ================= 网格背景 START ================= */
+
+/* 作用在 bpmn-js 真实画布容器上 */
+.djs-container {
+  background-color: #fff;
+
+  /* ★ 设置网格线 */
+  background-image:
+      linear-gradient(90deg, rgba(0,0,0,.08) 1px, transparent 0),
+      linear-gradient(180deg, rgba(0,0,0,.08) 1px, transparent 0);
+
+  /* ★ 网格大小（自己调） */
+  background-size: 10px 10px;
+}
+
+/* ================= 网格背景 END ================= */
+
 </style>

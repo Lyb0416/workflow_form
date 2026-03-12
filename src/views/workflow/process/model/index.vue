@@ -21,7 +21,7 @@
     </el-form>
 
     <div class="table-header">
-      <div>
+      <div style="margin-left: 5px">
         <el-button type="primary" @click="handleAdd" class="form-btn" plain :icon="Plus">
           <div class="btm-context">
             <span class="form-font">新增</span>
@@ -33,6 +33,10 @@
           </div>
         </el-button>
       </div>
+
+<!--新增模型对话框-->
+      <ModelCreateDialog @refreshModelList="handleRefresh" ref="dialogRef" />
+
       <div style="padding-right: 15px;">
         <el-tooltip :content="isShow ? '隐藏搜索' : '显示搜索'" placement="top">
           <el-button :icon="Search" circle style="width: 28px;height: 28px"  @click="isShow = !isShow"/>
@@ -57,8 +61,8 @@
       <el-table-column prop="model_key" label="标识Key" align="center" />
       <el-table-column prop="version" label="版本" align="center" />
       <el-table-column prop="remark" label="备注" show-overflow-tooltip align="center" />
-      <el-table-column prop="created_at" label="创建时间" align="center" />
-      <el-table-column prop="updated_at" label="更新时间" align="center" />
+      <el-table-column prop="created_at" label="创建时间" align="center" :formatter="formatDate" />
+      <el-table-column prop="updated_at" label="更新时间" align="center" :formatter="formatDate" />
 
       <el-table-column label="操作" fixed="right" align="center">
         <template #default="scope">
@@ -99,11 +103,25 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, onMounted, onUnmounted } from 'vue'
-import { ElMessage, ElMessageBox } from 'element-plus'
+import {ref, reactive, onMounted, onUnmounted, computed} from 'vue'
+import {dayjs, ElMessage, ElMessageBox} from 'element-plus'
 import type { FormInstance } from 'element-plus'
 import {Search, Refresh, Plus, Delete, Pointer, Memo, Download, Upload} from '@element-plus/icons-vue'
 import router from "@/router";
+import {workflowApi} from "@/api/workflow.ts";
+import ModelCreateDialog from "@/components/workflow/model/createModel/index.vue";
+
+const formatDate = computed(() => {
+  return (row: any, column: any, cellValue: any) => {
+    return dayjs(cellValue).format('YYYY-MM-DD HH:mm:ss')
+  }
+})
+
+/**
+ * 绑定子组件
+ */
+const dialogRef = ref<InstanceType<typeof ModelCreateDialog> | null>(null)
+
 
 const containerRef = ref<HTMLDivElement>()
 const tableHeight = ref(0)
@@ -141,7 +159,6 @@ const pagination = reactive({
 const tableData = ref<any[]>([])
 const loading = ref(false)
 const selectedRows = ref<any[]>([])
-const jumpPage = ref(1)
 
 // 选中行变化
 const handleSelectionChange = (val: any[]) => {
@@ -150,7 +167,7 @@ const handleSelectionChange = (val: any[]) => {
 
 // 新增
 const handleAdd = () => {
-  ElMessage.info('打开新增流程模型弹窗（自行实现）')
+  dialogRef.value!.openDialog()   // ★★★ 调用子组件方法
 }
 
 // 批量删除
@@ -171,7 +188,7 @@ const handleRefresh = async () => {
   loading.value = true
   try {
     await fetchData()
-    console.log('刷新数据成功')
+    ElMessage.success('刷新数据成功')
   } finally {
     loading.value = false
   }
@@ -192,32 +209,30 @@ const handleExport = (row: any) => {
   ElMessage.info(`导出流程：${row.name}`)
 }
 
-// 跳转页码
-const handleJump = () => {
-  pagination.currentPage = jumpPage.value
-  fetchData()
-}
-
-// 获取数据
+// =====================================================================获取数据
 const fetchData = async () => {
   loading.value = true
   try {
     // 模拟数据
-    await new Promise(resolve => setTimeout(resolve, 800))
-    const mockTotal = 156
+    const res = await workflowApi.getModelList()
+    if(res.code !== 200){
+      ElMessage.error("获取模型列表失败：" + res.message)
+      return
+    }
+    const mockTotal = res.data.length
     pagination.total = mockTotal
     const start = (pagination.currentPage - 1) * pagination.pageSize
     const end = start + pagination.pageSize
     const mockList = []
     for (let i = start + 1; i <= Math.min(end, mockTotal); i++) {
       mockList.push({
-        id: i,
-        name: `模型${i}`,
-        model_key: `key-${i}`,
-        version: Math.floor(Math.random() * 5) + 1,
-        remark: i % 4 === 0 ? '备注信息' : null,
-        created_at: '2025-12-01 10:00:00',
-        updated_at: '2025-12-23 15:30:00'
+        id: res.data[i-1].id,
+        name: res.data[i-1].name,
+        model_key: res.data[i-1].modelKey,
+        version: res.data[i-1].version,
+        remark: res.data[i-1].remark,
+        created_at: res.data[i-1].createTime,
+        updated_at: res.data[i-1].updateTime
       })
     }
     tableData.value = mockList
@@ -228,10 +243,59 @@ const fetchData = async () => {
 
 const handleSearch = () => {
   pagination.currentPage = 1
-  fetchData()
+  applyFilterAndPagination()
 }
 
-const handleReset = () => {
+// 过滤 + 分页
+const applyFilterAndPagination = async () => {
+  loading.value = true
+  try {
+    const res = await workflowApi.getModelList()
+
+    if (res.code !== 200) {
+      ElMessage.error("搜索模型列表失败：" + res.message)
+      return
+    }
+
+    // ================== 关键修正：避免 undefined ==================
+    const name = searchForm.name?.trim() || ""
+    const key = searchForm.model_key?.trim() || ""
+
+    // ================== 过滤 ==================
+    const filteredList = res.data.filter((item:any) => {
+      return (
+          (!name || item.name.includes(name)) &&
+          (!key || item.modelKey.includes(key))
+      )
+    })
+
+    // ================== 分页 ==================
+    pagination.total = filteredList.length
+
+    const start = (pagination.currentPage - 1) * pagination.pageSize
+    const end = start + pagination.pageSize
+
+    tableData.value = filteredList.slice(start, end).map((x:any) => ({
+      id: x.id,
+      name: x.name,
+      model_key: x.modelKey,
+      version: x.version,
+      remark: x.remark,
+      created_at: x.createTime,
+      updated_at: x.updateTime
+    }))
+
+    if (filteredList.length === 0) {
+      ElMessage.warning('没有符合条件的模型')
+      return
+    }
+    ElMessage.success(`搜索到 ${filteredList.length} 条模型`)
+  } finally {
+    loading.value = false
+  }
+}
+
+  const handleReset = () => {
   searchFormRef.value?.resetFields()
   pagination.currentPage = 1
   fetchData()

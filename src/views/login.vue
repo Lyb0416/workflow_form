@@ -222,15 +222,23 @@ const refreshCaptcha = () => {
 const onLogin = async () => {
   if (!formRef.value) return;
 
+  if(!form.captcha){
+    ElMessage.error("请输入验证码");
+    refreshCaptcha();
+// 验证码错误时，将输入框的值设置为验证码，方便用户重新输入================================================
+    form.captcha = captchaText.value;
+    return;
+  }
+
+  if (form.captcha.toUpperCase() !== captchaText.value) {
+    ElMessage.error("验证码错误");
+    refreshCaptcha();
+    form.captcha = "";
+    return;
+  }
+
   try {
     await formRef.value.validate();
-
-    if (form.captcha.toUpperCase() !== captchaText.value) {
-      ElMessage.error("验证码错误");
-      refreshCaptcha();
-      form.captcha = "";
-      return;
-    }
 
     loading.value = true;
 
@@ -258,17 +266,18 @@ const onLogin = async () => {
         dynamicRoutes.forEach(route => {
           router.addRoute("layout", route);
         });
-
         await router.push("/index");
+      }else {
+        ElMessage.error("获取菜单失败");
       }
+    }else {
+      ElMessage.error("登录失败"+result.message);
     }
-
-    await router.push("/404");
-
+  } catch (err:any) {
+    ElMessage.error(err?.message || "网络异常");
   } finally {
     loading.value = false;
     refreshCaptcha();
-    form.captcha = captchaText.value;
   }
 };
 

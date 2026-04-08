@@ -1,7 +1,8 @@
 import Vue from 'vue'
 import VueRouter from 'vue-router'
 import dynamicFormDesigner from "@/views/workflow/dynamicForm/dynamicFormDesigner.vue";  // 你的表单设计器组件
-import ProcessForm from "@/views/workflow/dynamicForm/dynamicFormEnableList.vue";  // 你的流程表单组件
+import ProcessForm from "@/views/workflow/dynamicForm/dynamicFormEnableList.vue";
+import dynamicFormForTodo from "@/views/workflow/dynamicForm/dynamicFormForTodo.vue";  // 你的流程表单组件
 
 Vue.use(VueRouter)
 
@@ -15,6 +16,11 @@ const routes = [
     path: '/businessForm',
     name: 'businessForm',
     component: ProcessForm
+  },
+  {
+    path: '/dynamicFormForTodo',
+    name: 'dynamicFormForTodo',
+    component: dynamicFormForTodo
   }
 ]
 

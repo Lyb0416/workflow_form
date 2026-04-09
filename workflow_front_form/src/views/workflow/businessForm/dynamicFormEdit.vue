@@ -4,7 +4,7 @@
       <div class="btn-content" style="display: flex; justify-content: flex-end;">
         <span>
           <el-button type="info" @click="draftForm" size="small" disabled>暂存</el-button>
-          <el-button type="primary" @click="submitForm" size="small">提交</el-button>
+          <el-button type="primary" @click="submitForm" size="small">填写完毕</el-button>
         </span>
       </div>
     </div>

@@ -29,104 +29,155 @@ export default {
       formValue: '',
       isReady: false,
       timeoutTimer: null,
-      dataReceived: false
+      dataReceived: false,
+      instanceId: Math.random().toString(36).substring(2, 9),
+      isDestroyedFlag: false  // 修复：去掉下划线前缀
     }
   },
   created() {
+    console.log('【创建】BusinessFormDisplay, instanceId:', this.instanceId)
     this.startTimeoutCheck()
     window.addEventListener('message', this.handleParentMessage)
 
-    // 立即通知父页面已准备好（兼容父页面等待 ready 的情况）
-    this.notifyParentReady()
+    // 延迟发送 ready
+    setTimeout(() => {
+      if (!this.isDestroyedFlag) {
+        this.notifyParentReady()
+      }
+    }, 100)
   },
   beforeDestroy() {
+    console.log('【销毁】BusinessFormDisplay, instanceId:', this.instanceId)
+    this.isDestroyedFlag = true
     window.removeEventListener('message', this.handleParentMessage)
     if (this.timeoutTimer) clearTimeout(this.timeoutTimer)
   },
   methods: {
-    // 通知父页面：子页面已准备好
     notifyParentReady() {
-      console.log('子页面发送 ready 信号')
+      if (this.isDestroyedFlag) return
+      console.log('【发送】formDisplayReady, instanceId:', this.instanceId)
       window.parent.postMessage({
-        type: 'formDisplayReady'
+        type: 'formDisplayReady',
+        instanceId: this.instanceId
       }, '*')
     },
 
-    // 通知父页面：已收到数据
     notifyDataReceived() {
-      console.log('子页面确认收到数据')
+      if (this.isDestroyedFlag) return
+      console.log('【发送】formDataReceived, instanceId:', this.instanceId)
       window.parent.postMessage({
-        type: 'formDataReceived'
+        type: 'formDataReceived',
+        instanceId: this.instanceId
       }, '*')
     },
 
-    // 消息监听器
     handleParentMessage(event) {
-      console.log('📨 BusinessFormDisplay 收到消息:', event.origin, event.data)
+      if (this.isDestroyedFlag) return
 
-      // 验证来源（可选）
-      // if (!event.origin.includes('localhost:6633')) return
+      const { type, data, targetInstanceId } = event.data
+      console.log('【收到】消息:', type, '目标:', targetInstanceId, '我的ID:', this.instanceId)
 
-      const { type, data } = event.data
+      // 严格过滤
+      if (targetInstanceId && targetInstanceId !== this.instanceId) {
+        console.log('【忽略】消息不是给我的')
+        return
+      }
 
       switch (type) {
-        case 'initFormData':  // 父页面初始化表单数据
-          console.log('收到表单数据:', data)
+        case 'initFormData': {
+          // 修复：用 {} 包裹 case 块
+          console.log('【处理】initFormData')
 
-          // 防止重复处理
           if (this.dataReceived) {
-            console.log('数据已接收过，忽略重复消息')
-            // 但仍然发送确认，让父页面知道可以停止发送
+            console.log('【忽略】已处理过数据')
             this.notifyDataReceived()
             return
           }
 
-          if (data) {
-            this.formDesignerText = data.formDesignerText || ''
-            this.formValue = data.formValue || ''
-
-            if (!this.formDesignerText.trim()) {
-              this.$message.error('当前表单未初始化，请联系管理员')
-              window.parent.postMessage({ type: 'close' }, '*')
-              return
-            }
-
-            // 标记已收到数据
-            this.dataReceived = true
-
-            // 清除超时计时器
-            if (this.timeoutTimer) {
-              clearTimeout(this.timeoutTimer)
-              this.timeoutTimer = null
-            }
-
-            // 显示表单
-            this.isReady = true
-
-            // 通知父页面已收到数据
-            this.notifyDataReceived()
+          if (!data) {
+            console.error('【错误】收到空 data')
+            return
           }
-          break
 
-        case 'updateFormData':  // 父页面更新表单数据
-          console.log('更新表单数据:', data)
-          if (data) {
+          const formText = data.formDesignerText
+          const formVal = data.formValue || '{}'
+
+          console.log('【验证】formDesignerText 类型:', typeof formText)
+          console.log('【验证】formDesignerText 长度:', formText ? formText.length : 0)
+
+          // 多重验证
+          if (formText === undefined || formText === null) {
+            console.error('【错误】formDesignerText 为 undefined/null')
+            this.$message.error('当前表单未初始化，请联系管理员')
+            window.parent.postMessage({
+              type: 'close',
+              instanceId: this.instanceId
+            }, '*')
+            return
+          }
+
+          if (typeof formText !== 'string') {
+            console.error('【错误】formDesignerText 不是字符串:', typeof formText)
+            this.$message.error('当前表单未初始化，请联系管理员')
+            window.parent.postMessage({
+              type: 'close',
+              instanceId: this.instanceId
+            }, '*')
+            return
+          }
+
+          if (formText.trim().length === 0) {
+            console.error('【错误】formDesignerText 为空字符串')
+            this.$message.error('当前表单未初始化，请联系管理员')
+            window.parent.postMessage({
+              type: 'close',
+              instanceId: this.instanceId
+            }, '*')
+            return
+          }
+
+          // 验证通过
+          console.log('【通过】数据验证通过，长度:', formText.length)
+          this.formDesignerText = formText
+          this.formValue = formVal
+          this.dataReceived = true
+
+          if (this.timeoutTimer) {
+            clearTimeout(this.timeoutTimer)
+            this.timeoutTimer = null
+          }
+
+          this.isReady = true
+          this.notifyDataReceived()
+          break
+        }
+
+        case 'updateFormData': {
+          // 修复：用 {} 包裹 case 块
+          console.log('【处理】updateFormData')
+          if (data && this.dataReceived) {
             this.formDesignerText = data.formDesignerText || this.formDesignerText
             this.formValue = data.formValue || this.formValue
           }
           break
+        }
+
+        default:
+          break
       }
     },
 
-    // 超时检测
     startTimeoutCheck() {
       this.timeoutTimer = setTimeout(() => {
-        if (!this.isReady) {
-          console.error('加载超时，未收到父页面数据')
+        if (!this.isReady && !this.isDestroyedFlag) {
+          console.error('【超时】未收到数据')
           this.$message.error('页面加载超时，请通过正确入口访问')
-          window.parent.postMessage({ type: 'close' }, '*')
+          window.parent.postMessage({
+            type: 'close',
+            instanceId: this.instanceId
+          }, '*')
         }
-      }, 10000)  // 10秒超时
+      }, 10000)
     }
   }
 }

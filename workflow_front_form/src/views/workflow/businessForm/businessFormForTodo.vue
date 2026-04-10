@@ -1,6 +1,7 @@
 <template>
   <div>
-    <div class="btn" v-show="parentTaskId===null || parentTaskId === ''">
+    <!-- 隐藏自身的办理按钮，完全由父页面控制 -->
+    <div class="btn" v-if="false">
       <div class="btn-content" style="display: flex; justify-content: flex-end;">
           <span>
             <el-button type="primary" @click="submitForm" size="small">办理</el-button>
@@ -8,15 +9,15 @@
       </div>
     </div>
 
-    <!-- ✅ 表单区域 + 蒙层包装器 -->
+    <!-- 表单区域：使用 disabled 属性控制只读，不使用蒙版 -->
     <div class="form-wrapper">
-      <el-row  :gutter="formConf.gutter" class="form-builder">
+      <el-row :gutter="formConf.gutter" class="form-builder">
         <el-form
             :ref="formConf.formModel"
             :size="formConf.size"
             :model="form"
             :label-position="formConf.labelPosition"
-            :disabled="formConf.disabled"
+            :disabled="isReadonly"
             :label-width="formConf.labelWidth + 'px'"
         >
           <!-- 第一层循环：使用 div 包裹，key 放在 div 上 -->
@@ -44,13 +45,14 @@
                       v-model="form[col.id]"
                       @valChange="handlerValChange"
                   />
-                  <!-- 动态表格 -->
+                  <!-- 动态表格：增加 disabled 属性 -->
                   <fancy-dynamic-table
                       v-else-if="col.compType === 'dynamicTable'"
                       :key="'dynamic-' + col.id + '-' + itemIndex"
                       ref="dynamicTable"
                       :data="form[col.id]"
                       :conf="col"
+                      :disabled="isReadonly"
                       @addRow="handlerAddRow"
                       @deleteRow="handlerDeleteRow"
                   >
@@ -69,13 +71,14 @@
               </el-col>
             </preview-row-item>
 
-            <!-- 独立动态表格 -->
+            <!-- 独立动态表格：增加 disabled 属性 -->
             <fancy-dynamic-table
                 v-else-if="element.compType === 'dynamicTable'"
                 :key="'dynamic-main-' + element.id + '-' + index"
                 :data="form[element.id]"
                 :ref="element.id"
                 :conf="element"
+                :disabled="isReadonly"
                 @addRow="handlerAddRow"
                 @deleteRow="handlerDeleteRow"
             >
@@ -132,12 +135,7 @@
 
         </el-form>
       </el-row>
-
-      <!-- ✅ 只读蒙层：覆盖整个表单区域，阻止操作 -->
-      <div class="readonly-mask" v-if="isReadonly"></div>
     </div>
-
-    <!-- ✅ 移除 verify 组件，由父页面控制 -->
   </div>
 </template>
 
@@ -148,8 +146,6 @@ import fancyDynamicTable from "@/components/FormDesigner/dynamic/fancyDynamicTab
 import fancyDynamicTableItem from "@/components/FormDesigner/dynamic/fancyDynamicTableItem";
 import {datas,addRow,deleteRow,fillDatas} from "@/components/FormDesigner/custom/formDraw";
 import fancyEditTable from "@/components/FormDesigner/table/fancyEditTable";
-// ✅ 移除 verify 导入
-// import verify from "@/components/Process/Verify";
 
 export default {
   name:'businessFormForTodo',
@@ -188,8 +184,6 @@ export default {
     fancyDynamicTable,
     fancyDynamicTableItem,
     fancyEditTable,
-    // ✅ 移除 verify 注册
-    // verify
   },
   data(){
     return{
@@ -225,18 +219,16 @@ export default {
     console.log('mounted, value:', this.value)
   },
   methods:{
-    // ✅ 移除 submitCallback 方法（由父页面处理）
-
-    // ✅ 办理按钮点击 - 发送消息给父页面，由父页面打开 verify
+    // 办理按钮点击 - 现在由父页面触发调用
     submitForm(){
       // 先收集表单数据
       this.validate()
 
-      console.log('子页面：点击办理，准备发送消息给父页面')
+      console.log('子页面：执行提交，准备发送消息给父页面')
       console.log('当前表单数据:', this.form)
       console.log('dynamicFormData:', this.dynamicFormData)
 
-      // ✅ 发送 postMessage 给父页面，请求打开审批对话框
+      // 发送 postMessage 给父页面，请求打开审批对话框
       window.parent.postMessage({
         type: 'submitTask',
         data: {
@@ -245,7 +237,7 @@ export default {
             formKey: this.dynamicFormData.formKey,
             formName: this.dynamicFormData.formName,
             applyCode: this.dynamicFormData.applyCode,
-            // ✅ 合并变量：原有变量 + 当前表单值
+            // 合并变量：原有变量 + 当前表单值
             variableMap: {
               ...(this.dynamicFormData.variableMap || {}),
               ...this.form
@@ -256,7 +248,7 @@ export default {
             parentTaskId: this.parentTaskId
           }
         }
-      }, '*')  // ✅ 使用 '*' 允许任何源，或指定具体域名如 'http://localhost:6634'
+      }, '*')
     },
 
     handlerValChange(key,origin){
@@ -276,16 +268,18 @@ export default {
     handlerInitDatas:datas,
     handlerFillDatas:fillDatas,
 
-    // ✅ 新增：处理父页面发来的消息
+    // 处理父页面发来的消息
     handleParentMessage(event) {
       console.log('子页面收到消息:', event.origin, event.data)
-
-      // 验证来源（可选，根据实际部署情况调整）
-      // if (event.origin !== 'http://localhost:6634') return
 
       const { type, error } = event.data
 
       switch(type) {
+        case 'triggerSubmit':  // 父页面点击办理提交，触发子页面提交
+          console.log('收到父页面办理指令，执行表单提交')
+          this.submitForm()
+          break
+
         case 'processFinished':  // 审批完成或取消
           console.log('审批流程结束，关闭表单')
           this.$emit("closeForm")
@@ -293,18 +287,17 @@ export default {
 
         case 'processSubmitFailed':  // 审批提交失败
           console.error('审批提交失败:', error)
-          // 可以在这里显示错误提示或恢复按钮状态
           break
       }
     }
   },
   created(){
     this.handlerInitDatas();
-    // ✅ 监听父页面发来的消息
+    // 监听父页面发来的消息
     window.addEventListener('message', this.handleParentMessage)
   },
   beforeDestroy() {
-    // ✅ 移除监听，防止内存泄漏
+    // 移除监听，防止内存泄漏
     window.removeEventListener('message', this.handleParentMessage)
   },
   computed:{
@@ -319,13 +312,14 @@ export default {
     formConf(){
       if(this.buildData!==''){
         const buildData = JSON.parse(this.buildData);
-        buildData.config.disabled = this.disabled;
+        // 如果外部有 disabled 传入，优先使用外部的，否则使用内部的 isReadonly 判断
+        buildData.config.disabled = this.disabled || this.isReadonly;
         return buildData.config;
       }else{
         return {};
       }
     },
-    // ✅ 判断是否为只读模式（有回填数据说明是办理环节，需要只读）
+    // 判断是否为只读模式（有回填数据说明是办理环节，需要只读）
     isReadonly() {
       return this.value && this.value !== ''
     }
@@ -365,45 +359,20 @@ export default {
   float: left;
 }
 
-/* ✅ 表单包装器：相对定位，为蒙层提供定位上下文 */
+/* 表单包装器 */
 .form-wrapper {
   position: relative;
 }
 
-/* ✅ 只读蒙层：透明覆盖层，阻止所有鼠标操作 */
-.readonly-mask {
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  background: transparent;
-  z-index: 100;
-  cursor: not-allowed;
-  pointer-events: auto;
-  margin: 0 -7.5px;
+/* 禁用状态下的样式优化 - 参照 BusinessFormDetail */
+.form-builder >>> .el-input.is-disabled .el-input__inner,
+.form-builder >>> .el-textarea.is-disabled .el-textarea__inner {
+  background-color: #f5f7fa;
+  color: #606266;
 }
 
-/* ✅ 可选：固定位置显示提示（不依赖 title） */
-.readonly-mask::after {
-  content: '当前环节仅可查看，不可编辑';
-  position: absolute;
-  top: 10px;
-  left: 50%;
-  transform: translateX(-50%);
-  background: rgba(0, 0, 0, 0.6);
-  color: #fff;
-  padding: 6px 12px;
-  border-radius: 4px;
-  font-size: 13px;
-  white-space: nowrap;
-  pointer-events: none;
-  opacity: 0;  /* 默认隐藏 */
-  transition: opacity 0.2s;
-}
-
-/* 悬停时显示提示 */
-.readonly-mask:hover::after {
-  opacity: 1;
+.form-builder >>> .el-radio.is-disabled,
+.form-builder >>> .el-checkbox.is-disabled {
+  color: #606266;
 }
 </style>

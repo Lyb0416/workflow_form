@@ -1,5 +1,6 @@
 <template>
   <div>
+<!--    动态表单设计器 -->
     <form-designer ref="formDesigner" v-model="designerForm"/>
   </div>
 </template>
